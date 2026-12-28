@@ -110,3 +110,49 @@ sys_uptime(void)
   release(&tickslock);
   return xticks;
 }
+
+uint64
+sys_vmprint(void)
+{
+  struct proc *p = myproc();
+
+  vmprint(p->pagetable);
+
+  return 0;
+}
+
+uint64
+sys_vmclear(void)
+{
+  struct proc *p = myproc();
+  uint64 addr;
+  int len;
+  int flags;
+
+  argaddr(0, &addr);
+  argint(1, &len);
+  argint(2, &flags);
+
+  if (len < 0)
+    return -1;
+
+  return vmclear(p->pagetable, p->sz, addr, len, flags);
+}
+
+uint64
+sys_vmcheck(void)
+{
+  struct proc *p = myproc();
+  uint64 addr;
+  int len;
+  int flags;
+
+  argaddr(0, &addr);
+  argint(1, &len);
+  argint(2, &flags);
+
+  if (len < 0)
+    return -1;
+
+  return vmcheck(p->pagetable, p->sz, addr, len, flags);
+}

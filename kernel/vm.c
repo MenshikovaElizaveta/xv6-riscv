@@ -489,3 +489,122 @@ ismapped(pagetable_t pagetable, uint64 va)
   }
   return 0;
 }
+
+static void
+vmprint_level(pagetable_t pagetable, int level)
+{
+  for (int i = 0; i < 512; i++) {
+    pte_t pte = pagetable[i];
+
+    if ((pte & PTE_V) == 0)
+      continue;
+
+    for (int j = 0; j < (2 - level) * 9; j++)
+      printk(".");
+
+    printk("0x%03lx -> %lx ", (uint64)i, (uint64)PTE2PA(pte));
+
+    printk("%c%c%c%c%c%c%c\n",
+           (pte & PTE_R) ? 'R' : '_',
+           (pte & PTE_W) ? 'W' : '_',
+           (pte & PTE_X) ? 'X' : '_',
+           (pte & PTE_U) ? 'U' : '_',
+           (pte & PTE_G) ? 'G' : '_',
+           (pte & PTE_A) ? 'A' : '_',
+           (pte & PTE_D) ? 'D' : '_');
+
+    if (level > 0 && (pte & (PTE_R | PTE_W | PTE_X)) == 0)
+      vmprint_level((pagetable_t)PTE2PA(pte), level - 1);
+  }
+}
+
+void
+vmprint(pagetable_t pagetable)
+{
+  printk("PAGETABLE %lx\n", (uint64)pagetable);
+  vmprint_level(pagetable, 2);
+}
+
+static int
+vmcheckrange(pagetable_t pagetable, uint64 sz, uint64 addr, uint64 len)
+{
+  uint64 end;
+  uint64 va;
+  pte_t *pte;
+
+  if (len == 0)
+    return -1;
+
+  if (addr >= MAXVA || len > MAXVA - addr)
+    return -1;
+
+  end = addr + len;
+
+  if (end > sz)
+    return -1;
+
+  for (va = PGROUNDDOWN(addr); va < end; va += PGSIZE) {
+    pte = walk(pagetable, va, 0);
+
+    if (pte == 0 || (*pte & PTE_V) == 0)
+      return -1;
+
+    if ((*pte & PTE_U) == 0)
+      return -1;
+
+    if ((*pte & (PTE_R | PTE_W | PTE_X)) == 0)
+      return -1;
+  }
+
+  return 0;
+}
+
+int
+vmclear(pagetable_t pagetable, uint64 sz, uint64 addr,
+        uint64 len, int flags)
+{
+  uint64 end;
+  uint64 va;
+  pte_t *pte;
+
+  if (flags == 0 || (flags & ~(PTE_A | PTE_D)))
+    return -1;
+
+  if (vmcheckrange(pagetable, sz, addr, len) < 0)
+    return -1;
+
+  end = addr + len;
+
+  for (va = PGROUNDDOWN(addr); va < end; va += PGSIZE) {
+    pte = walk(pagetable, va, 0);
+    *pte &= ~flags;
+  }
+
+  return 0;
+}
+
+int
+vmcheck(pagetable_t pagetable, uint64 sz, uint64 addr,
+        uint64 len, int flags)
+{
+  uint64 end;
+  uint64 va;
+  pte_t *pte;
+
+  if (flags == 0 || (flags & ~(PTE_A | PTE_D)))
+    return -1;
+
+  if (vmcheckrange(pagetable, sz, addr, len) < 0)
+    return -1;
+
+  end = addr + len;
+
+  for (va = PGROUNDDOWN(addr); va < end; va += PGSIZE) {
+    pte = walk(pagetable, va, 0);
+
+    if (*pte & flags)
+      return 1;
+  }
+
+  return 0;
+}
